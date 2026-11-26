@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateOrdersStatus } from "../actions";
+import { won } from "@/lib/format";
 import { fmtOrderedAt } from "./RoastingRow";
 
 type Row = {
@@ -11,6 +12,7 @@ type Row = {
   createdAt: string;
   roastDate: string; // 로스팅 배치일 'YYYY-MM-DD'
   items: Record<string, number>;
+  amount: number;
 };
 
 export default function DoneHistory({ rows }: { rows: Row[] }) {
@@ -65,6 +67,9 @@ export default function DoneHistory({ rows }: { rows: Row[] }) {
                   {r.name}
                   <span className="ml-2 text-xs font-normal text-stone-400 tabular-nums">
                     {fmtOrderedAt(r.createdAt)} 주문 · {r.roastDate.slice(5).replace("-", "/")} 로스팅
+                  </span>
+                  <span className="ml-2 text-sm font-bold text-stone-700 tabular-nums">
+                    {won(r.amount)}
                   </span>
                 </div>
                 <div className="text-xs text-stone-500">

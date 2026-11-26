@@ -80,7 +80,7 @@ export default async function RoastingPage() {
       .limit(1000),
     admin
       .from("b2b_orders")
-      .select("id, account_id, created_at, unit")
+      .select("id, account_id, created_at, unit, total_amount")
       .eq("status", "done")
       .order("created_at", { ascending: false })
       .limit(80),
@@ -265,7 +265,7 @@ export default async function RoastingPage() {
   const otherKeys = ordered.filter((k) => k !== roastAnchor);
 
   // 완료된 주문 이력 (실수로 완료 눌렀을 때 확인·되돌리기)
-  const doneOrders = (doneData ?? []) as Omit<OrderRow, "status" | "shipped">[];
+  const doneOrders = (doneData ?? []) as (Omit<OrderRow, "status" | "shipped"> & { total_amount: number | null })[];
   const doneItemsByOrder = new Map<string, Record<string, number>>();
   if (doneOrders.length > 0) {
     const { data: dItems } = await admin
@@ -290,6 +290,7 @@ export default async function RoastingPage() {
       createdAt: o.created_at,
       roastDate: roastDateKey(o.created_at),
       items: doneItemsByOrder.get(o.id) ?? {},
+      amount: o.total_amount ?? 0,
     };
   });
 
