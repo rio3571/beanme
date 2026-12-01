@@ -232,6 +232,12 @@ export default async function AccountPricePage({
         </Link>
       )}
       <a
+        href={`/portal/admin/accounts/${account.id}/orders`}
+        className="block text-center rounded-xl border border-stone-400 text-stone-700 font-semibold py-2.5 mb-2 hover:bg-stone-50"
+      >
+        🗂️ 월별 주문 이력 확인
+      </a>
+      <a
         href={`/portal/admin/accounts/${account.id}/statement`}
         className="block text-center rounded-xl border border-amber-600 text-amber-700 font-semibold py-2.5 mb-4 hover:bg-amber-50"
       >
