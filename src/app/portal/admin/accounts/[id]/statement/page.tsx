@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getMyAccount } from "@/lib/portal";
+import { createAdminClient } from "@/lib/supabaseAdmin";
+import { parseMeta } from "@/lib/acctMeta";
 import { loadStatement } from "@/lib/statement";
 import { ymLabel } from "@/lib/format";
 import StatementView from "@/components/StatementView";
@@ -14,7 +16,7 @@ export default async function AdminStatementPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ ym?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ ym?: string; from?: string; to?: string; unit?: string }>;
 }) {
   const me = await getMyAccount();
   if (!me) redirect("/portal/login");
@@ -23,8 +25,16 @@ export default async function AdminStatementPage({
   const { id } = await params;
   const sp = await searchParams;
   const custom = !!(sp.from && sp.to);
+  const { data: acctRow } = await createAdminClient()
+    .from("b2b_accounts")
+    .select("memo")
+    .eq("id", id)
+    .maybeSingle();
+  const units = parseMeta(acctRow?.memo as string | null | undefined).units ?? [];
+  const unit = sp.unit && units.includes(sp.unit) ? sp.unit : undefined;
+  const uq = unit ? `&unit=${encodeURIComponent(unit)}` : "";
   const { buyer, months, selectedYm, rows, total, vatMode, periodLabel, billDay } =
-    await loadStatement(id, sp.ym, { from: sp.from, to: sp.to });
+    await loadStatement(id, sp.ym, { from: sp.from, to: sp.to }, unit);
 
   return (
     <div>
@@ -44,12 +54,32 @@ export default async function AdminStatementPage({
         )}
       </p>
 
+      {units.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto pb-2 mb-2">
+          {[undefined, ...units].map((u) => (
+            <Link
+              key={u ?? "all"}
+              href={`/portal/admin/accounts/${id}/statement?ym=${selectedYm}${
+                u ? `&unit=${encodeURIComponent(u)}` : ""
+              }`}
+              className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold border ${
+                u === unit
+                  ? "bg-stone-800 text-white border-stone-800"
+                  : "bg-white text-stone-600 border-stone-300"
+              }`}
+            >
+              {u ?? "전체"}
+            </Link>
+          ))}
+        </div>
+      )}
+
       {months.length > 1 && (
         <div className="flex gap-2 overflow-x-auto pb-2 mb-2">
           {months.map((m) => (
             <Link
               key={m}
-              href={`/portal/admin/accounts/${id}/statement?ym=${m}`}
+              href={`/portal/admin/accounts/${id}/statement?ym=${m}${uq}`}
               className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium border ${
                 m === selectedYm && !custom
                   ? "bg-amber-700 text-white border-amber-700"
@@ -67,6 +97,7 @@ export default async function AdminStatementPage({
         method="get"
         className="flex flex-wrap items-center gap-2 mb-3 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2"
       >
+        {unit && <input type="hidden" name="unit" value={unit} />}
         <span className="text-xs font-medium text-stone-500">날짜 지정</span>
         <input
           type="date"
@@ -97,7 +128,7 @@ export default async function AdminStatementPage({
         )}
       </form>
 
-      <IssueTaxButton accountId={id} ym={selectedYm} />
+      <IssueTaxButton accountId={id} ym={selectedYm} unit={unit} />
 
       <StatementView
         buyer={buyer}
@@ -106,7 +137,7 @@ export default async function AdminStatementPage({
         total={total}
         vatMode={vatMode}
         periodLabel={periodLabel}
-        onSaveEmail={updateAccountEmail.bind(null, id)}
+        onSaveEmail={unit ? undefined : updateAccountEmail.bind(null, id)}
       />
     </div>
   );

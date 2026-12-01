@@ -22,7 +22,8 @@ export type IssueResult = {
 
 export async function issueTaxInvoice(
   accountId: string,
-  ym: string
+  ym: string,
+  unit?: string
 ): Promise<IssueResult> {
   const me = await getMyAccount();
   if (!me || me.role !== "admin")
@@ -52,8 +53,17 @@ export async function issueTaxInvoice(
     };
   }
 
-  const tax = meta.tax ?? {};
-  const bizNo = String(acct.business_no ?? "").replace(/\D/g, "");
+  // 지점(층/부서)별 사업자가 따로 있는 거래처는 그 지점 정보로 발행
+  const ub = unit ? meta.unitBiz?.[unit] : undefined;
+  if (unit && !ub) {
+    return { ok: false, message: `${unit} 사업자 정보가 없어요 — 거래처 상세 '지점별 사업자'에서 입력해주세요.` };
+  }
+  const tax = unit
+    ? { ceo: ub?.ceo, bizType: ub?.bizType, bizItem: ub?.bizItem, email: ub?.email }
+    : meta.tax ?? {};
+  const corpName = unit ? ub?.name || `${acct.company_name} ${unit}` : (acct.company_name as string);
+  const corpAddr = unit ? ub?.address ?? "" : (acct.address as string | null) ?? "";
+  const bizNo = String((unit ? ub?.bizNo : acct.business_no) ?? "").replace(/\D/g, "");
   const missing = [
     bizNo.length !== 10 && "사업자번호(10자리)",
     !tax.ceo && "대표자명",
@@ -67,7 +77,7 @@ export async function issueTaxInvoice(
   }
 
   // 해당 월 거래내역 (공급가=net 기준)
-  const { rows, selectedYm } = await loadStatement(accountId, ym);
+  const { rows, selectedYm } = await loadStatement(accountId, ym, undefined, unit);
   if (rows.length === 0)
     return { ok: false, message: `${selectedYm} 거래내역이 없어요.` };
 
@@ -91,7 +101,7 @@ export async function issueTaxInvoice(
   const taxTotal = detailList.reduce((s, d) => s + Number(d.tax), 0);
   const totalAmount = supplyCostTotal + taxTotal;
 
-  const mgtKey = `BM${selectedYm.replace("-", "")}${Date.now().toString(36)}`;
+  const mgtKey = `BM${selectedYm.replace("-", "")}${Date.now().toString(36)}${unit ? "U" : ""}`;
 
   const taxinvoice = {
     writeDate: today,
@@ -116,9 +126,9 @@ export async function issueTaxInvoice(
     // 공급받는자 (거래처)
     invoiceeType: "사업자",
     invoiceeCorpNum: bizNo,
-    invoiceeCorpName: acct.company_name,
+    invoiceeCorpName: corpName,
     invoiceeCEOName: tax.ceo,
-    invoiceeAddr: acct.address ?? "",
+    invoiceeAddr: corpAddr,
     invoiceeBizType: tax.bizType ?? "",
     invoiceeBizClass: tax.bizItem ?? "",
     invoiceeContactName1: acct.contact_name ?? tax.ceo,

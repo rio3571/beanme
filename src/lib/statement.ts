@@ -97,7 +97,9 @@ function manualToRows(m: ManualRow, prices: Map<string, number>): StmtRow[] {
 export async function loadStatement(
   accountId: string,
   ymParam?: string,
-  range?: { from?: string; to?: string }
+  range?: { from?: string; to?: string },
+  /** 지정하면 이 지점(층/부서) 주문만 따로 모아 그 지점 사업자 정보로 명세서를 만든다 */
+  unitFilter?: string
 ): Promise<StatementData> {
   const admin = createAdminClient();
 
@@ -116,11 +118,11 @@ export async function loadStatement(
     .eq("account_id", accountId)
     .neq("status", "canceled")
     .order("created_at", { ascending: true });
-  const orders = (orderData ?? []) as {
+  const orders = ((orderData ?? []) as {
     id: string;
     created_at: string;
     unit: string | null;
-  }[];
+  }[]).filter((o) => !unitFilter || (o.unit ?? "") === unitFilter);
 
   // 이 거래처에 연결된 로스팅 수기 입력 (간이로 거래 내역을 따로 만들 필요 없이 함께 집계)
   const { data: manualData } = await admin
@@ -128,7 +130,10 @@ export async function loadStatement(
     .select("id, qtys, amount, roast_date")
     .eq("account_id", accountId)
     .order("roast_date", { ascending: true });
-  const manuals = ((manualData ?? []) as ManualRow[]).filter((m) => !!m.roast_date);
+  // 수기 입력은 지점 구분이 없어서, 지점별 보기에서는 제외 (전체 보기에만 포함)
+  const manuals = unitFilter
+    ? []
+    : ((manualData ?? []) as ManualRow[]).filter((m) => !!m.roast_date);
   const manualKey = (m: ManualRow) => periodKey(`${m.roast_date}T00:00:00+09:00`, billDay);
 
   const months = Array.from(
@@ -192,7 +197,17 @@ export async function loadStatement(
   }
 
   const total = rows.reduce((s, r) => s + r.amount, 0);
-  const buyer = (acct ? { ...acct, bank: meta.bank } : null) as StmtBuyer;
+  let buyer = (acct ? { ...acct, bank: meta.bank } : null) as StmtBuyer;
+  const ub = unitFilter ? meta.unitBiz?.[unitFilter] : undefined;
+  if (buyer && unitFilter) {
+    buyer = {
+      ...buyer,
+      company_name: ub?.name || `${buyer.company_name} ${unitFilter}`,
+      business_no: ub?.bizNo ?? null,
+      address: ub?.address ?? null,
+      email: ub?.email ?? null,
+    };
+  }
   return {
     buyer,
     months,

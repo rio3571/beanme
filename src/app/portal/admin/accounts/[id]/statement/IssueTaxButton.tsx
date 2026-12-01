@@ -6,9 +6,11 @@ import { issueTaxInvoice, type IssueResult } from "./actions";
 export default function IssueTaxButton({
   accountId,
   ym,
+  unit,
 }: {
   accountId: string;
   ym: string;
+  unit?: string;
 }) {
   const [pending, start] = useTransition();
   const [res, setRes] = useState<IssueResult | null>(null);
@@ -16,13 +18,13 @@ export default function IssueTaxButton({
   function go() {
     if (
       !confirm(
-        `${ym} 내역으로 세금계산서를 발행할까요?\n(지금은 테스트베드 — 실제 국세청 전송/과금 없음)`
+        `${unit ? `[${unit}] ` : ""}${ym} 내역으로 세금계산서를 발행할까요?\n(지금은 테스트베드 — 실제 국세청 전송/과금 없음)`
       )
     )
       return;
     setRes(null);
     start(async () => {
-      const r = await issueTaxInvoice(accountId, ym);
+      const r = await issueTaxInvoice(accountId, ym, unit);
       setRes(r);
     });
   }

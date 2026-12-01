@@ -38,6 +38,44 @@ export async function setAccountUnits(
   return { ok: true };
 }
 
+// ── 지점(층/부서)별 사업자 정보 — 거래명세서·세금계산서를 지점 단위로 분리 ──
+export async function setUnitBiz(
+  accountId: string,
+  unit: string,
+  input: {
+    name?: string;
+    bizNo?: string;
+    ceo?: string;
+    address?: string;
+    bizType?: string;
+    bizItem?: string;
+    email?: string;
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  const me = await getMyAccount();
+  if (!me || me.role !== "admin") return { ok: false, error: "권한이 없습니다." };
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("b2b_accounts")
+    .select("memo")
+    .eq("id", accountId)
+    .maybeSingle();
+  const meta = parseMeta((data?.memo as string) ?? null);
+  if (!(meta.units ?? []).includes(unit)) {
+    return { ok: false, error: "등록된 지점(층/부서)이 아니에요." };
+  }
+  const next = { ...(meta.unitBiz ?? {}) };
+  next[unit] = input;
+  meta.unitBiz = next;
+  const { error } = await admin
+    .from("b2b_accounts")
+    .update({ memo: stringifyMeta(meta) })
+    .eq("id", accountId);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath(`/portal/admin/accounts/${accountId}`);
+  return { ok: true };
+}
+
 // ── 거래처 정산 시작일 (전월 N일 ~ 당월 N-1일 주기) ──
 export async function setAccountBillDay(
   accountId: string,

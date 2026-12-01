@@ -13,6 +13,7 @@ import TaxInfoForm from "./TaxInfoForm";
 import CustomProductForm from "./CustomProductForm";
 import VisibilityForm from "./VisibilityForm";
 import UnitsForm from "./UnitsForm";
+import UnitBizForm from "./UnitBizForm";
 import PasswordResetForm from "./PasswordResetForm";
 import IssueLoginForm from "./IssueLoginForm";
 import ManualLinkCard, { type LinkedManual } from "./ManualLinkCard";
@@ -241,6 +242,13 @@ export default async function AccountPricePage({
         units={meta.units ?? []}
         billDay={meta.billDay}
       />
+      {(meta.units ?? []).length > 0 && (
+        <UnitBizForm
+          accountId={account.id}
+          units={meta.units ?? []}
+          unitBiz={meta.unitBiz ?? {}}
+        />
+      )}
       <CustomProductForm accountId={account.id} items={customProducts} />
       <VisibilityForm
         accountId={account.id}
