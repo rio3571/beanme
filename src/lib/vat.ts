@@ -49,3 +49,23 @@ export function vatAmounts(base: number, mode: VatMode): {
   const vat = Math.round(n * 0.1);
   return { supply: n, vat, total: n + vat };
 }
+
+/** 부가세 설정 변경 기록 — 거래처가 별도↔포함을 바꿨을 때, 예전 주문을 그때 기준으로 해석하려고 남긴다 */
+export type VatLogEntry = { at: string; from: VatMode; to: VatMode };
+
+/** 주문 시각 기준의 부가세 모드. 기록이 없으면 현재 설정 그대로. */
+export function vatModeAt(
+  current: VatMode,
+  log: VatLogEntry[] | undefined,
+  iso: string
+): VatMode {
+  if (!log || log.length === 0) return current;
+  const sorted = [...log].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  const t = new Date(iso).getTime();
+  if (t < new Date(sorted[0].at).getTime()) return sorted[0].from;
+  let mode = sorted[0].to;
+  for (const e of sorted) {
+    if (new Date(e.at).getTime() <= t) mode = e.to;
+  }
+  return mode;
+}

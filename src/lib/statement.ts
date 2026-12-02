@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabaseAdmin";
 import { parseMeta } from "@/lib/acctMeta";
-import { DEFAULT_VAT, type VatMode } from "@/lib/vat";
+import { DEFAULT_VAT, vatModeAt, type VatMode } from "@/lib/vat";
 import type { StmtRow, StmtBuyer } from "@/components/StatementView";
 
 export type StatementData = {
@@ -111,6 +111,7 @@ export async function loadStatement(
 
   const meta = parseMeta((acct as { memo?: string | null } | null)?.memo);
   const billDay = meta.billDay ?? 1;
+  const modeAt = (iso: string): VatMode => vatModeAt(meta.vat ?? DEFAULT_VAT, meta.vatLog, iso);
 
   const { data: orderData } = await admin
     .from("b2b_orders")
@@ -178,6 +179,7 @@ export async function loadStatement(
       qty: it.qty as number,
       unitPrice: it.unit_price as number,
       amount: it.line_amount as number,
+      vat: modeAt(orderDate.get(it.order_id as string) ?? ""),
     }));
     rows.sort(
       (a, b) =>
@@ -192,7 +194,8 @@ export async function loadStatement(
   );
   if (periodManuals.length > 0) {
     const prices = await loadUnitPrices(admin, accountId);
-    for (const m of periodManuals) rows.push(...manualToRows(m, prices));
+    for (const m of periodManuals)
+      rows.push(...manualToRows(m, prices).map((r) => ({ ...r, vat: modeAt(r.date) })));
     rows.sort((a, b) => (a.floor || "").localeCompare(b.floor || "") || a.date.localeCompare(b.date));
   }
 

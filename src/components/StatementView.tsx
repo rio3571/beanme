@@ -13,6 +13,7 @@ export type StmtRow = {
   qty: number;
   unitPrice: number;
   amount: number;
+  vat?: VatMode; // 이 줄을 주문할 당시의 부가세 기준 (없으면 거래처 현재 설정)
 };
 
 export type StmtBuyer = {
@@ -52,24 +53,39 @@ export default function StatementView({
   const [emailSending, setEmailSending] = useState(false);
   const [emailResult, setEmailResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
-  const { supply, vat, total: grand } = vatAmounts(total, vatMode);
+  // 줄마다 '주문 당시' 부가세 기준이 다를 수 있다 (거래처가 별도↔포함을 바꾼 경우).
+  const baseOf = (r: StmtRow): VatMode => r.vat ?? vatMode;
+  const modeSet = new Set(rows.map(baseOf));
+  const homo: VatMode | null = rows.length === 0 ? vatMode : modeSet.size === 1 ? [...modeSet][0] : null;
+  const allCash = homo === "cash";
+  // 공급가 / 부가세 포함가로 환산 (현금은 그대로)
+  const toSupply = (r: StmtRow, n: number) => (baseOf(r) === "included" ? n / 1.1 : n);
+  const toIncl = (r: StmtRow, n: number) => (baseOf(r) === "excluded" ? n * 1.1 : n);
 
-  // 표시 방식: 거래처 기본(vatMode)을 따르되 화면에서 '별도 / 포함'을 바꿔 볼 수 있다.
-  // 합계(청구액)는 어느 쪽이든 같고 표시만 달라진다. 현금 거래처는 해당 없음.
+  let supply: number;
+  let vat: number;
+  let grand: number;
+  if (homo) {
+    ({ supply, vat, total: grand } = vatAmounts(total, homo));
+  } else {
+    supply = Math.round(rows.reduce((sum, r) => sum + toSupply(r, r.amount), 0));
+    grand = Math.round(rows.reduce((sum, r) => sum + toIncl(r, r.amount), 0));
+    vat = grand - supply;
+  }
+
+  // 표시 방식: 한 가지 기준이면 그 기준, 섞여 있으면 거래처 현재 설정으로 시작.
+  // 화면에서 '별도 / 포함'을 바꿔 볼 수 있고, 합계(청구액)는 어느 쪽이든 같다.
   const [pick, setPick] = useState<"excluded" | "included" | null>(null);
-  const dispMode: VatMode = vatMode === "cash" ? "cash" : pick ?? vatMode;
-  const factor =
-    dispMode === "excluded" && vatMode === "included"
-      ? 1 / 1.1
-      : dispMode === "included" && vatMode === "excluded"
-        ? 1.1
-        : 1;
+  const [showKg, setShowKg] = useState(false); // 단가 칸에 별도·포함 가격 병기 (기본 꺼짐)
+  const startMode: VatMode = (homo ?? vatMode) === "cash" ? "excluded" : (homo ?? vatMode);
+  const dispMode: VatMode = allCash ? "cash" : pick ?? startMode;
   const shownRows: StmtRow[] = (() => {
-    if (factor === 1 || rows.length === 0) return rows;
+    if (rows.length === 0 || dispMode === "cash" || homo === dispMode) return rows;
+    const conv = dispMode === "excluded" ? toSupply : toIncl;
     const out = rows.map((r) => ({
       ...r,
-      unitPrice: Math.round(r.unitPrice * factor),
-      amount: Math.round(r.amount * factor),
+      unitPrice: Math.round(conv(r, r.unitPrice)),
+      amount: Math.round(conv(r, r.amount)),
     }));
     // 줄별 반올림 오차(몇 원)는 마지막 줄에 맞춰 합계와 일치시킨다
     const target = dispMode === "excluded" ? supply : grand;
@@ -276,7 +292,7 @@ export default function StatementView({
           ⚠️ 카카오톡 안에서 열려 있으면 다운로드·공유가 안 될 수 있어요. 우측 상단 <b>≡ 메뉴 → &quot;다른 브라우저로 열기&quot;</b>를 눌러 Chrome/Safari로 열어주세요.
         </div>
       )}
-      {vatMode !== "cash" && (
+      {!allCash && (
         <div className="flex flex-wrap items-center gap-2 mb-3">
           <span className="text-xs font-medium text-stone-500">부가세 표시</span>
           {(["excluded", "included"] as const).map((m) => (
@@ -293,6 +309,23 @@ export default function StatementView({
               {m === "excluded" ? "별도 (공급가 + 부가세)" : "포함 (합계에 포함)"}
             </button>
           ))}
+          <span className="mx-1 text-stone-300">|</span>
+          <button
+            type="button"
+            onClick={() => setShowKg((v) => !v)}
+            className={`rounded-full px-3.5 py-1.5 text-sm font-semibold border ${
+              showKg
+                ? "bg-stone-800 text-white border-stone-800"
+                : "bg-white text-stone-600 border-stone-300"
+            }`}
+          >
+            {showKg ? "✓ " : ""}키로당 별도·포함 가격 병기
+          </button>
+          {!homo && (
+            <span className="w-full text-xs text-amber-700">
+              ※ 이 기간 중 부가세 설정이 바뀌었어요. 주문 당시 기준(별도/포함)으로 환산해 표시합니다.
+            </span>
+          )}
         </div>
       )}
       <div className="flex flex-wrap gap-2 mb-3">
@@ -444,10 +477,11 @@ export default function StatementView({
                     {r.unitPrice.toLocaleString("ko-KR")}
                     {(() => {
                       // 키로당(단위당) 가격을 별도·포함 두 가지로 함께 보여준다. 현금 거래는 제외.
-                      if (dispMode === "cash") return null;
+                      if (!showKg || dispMode === "cash") return null;
                       const o = rows[i];
-                      const supplyU = vatMode === "excluded" ? o.unitPrice : Math.round(o.unitPrice / 1.1);
-                      const inclU = vatMode === "included" ? o.unitPrice : Math.round(o.unitPrice * 1.1);
+                      const b = o.vat ?? vatMode;
+                      const supplyU = b === "included" ? Math.round(o.unitPrice / 1.1) : o.unitPrice;
+                      const inclU = b === "excluded" ? Math.round(o.unitPrice * 1.1) : o.unitPrice;
                       const suffix = o.unit ? `/${o.unit}` : "";
                       return (
                         <div className="text-[11px] leading-tight text-stone-400">

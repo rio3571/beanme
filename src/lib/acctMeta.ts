@@ -1,6 +1,6 @@
 // b2b_accounts.memo 한 칸에 입금계좌 + 로그인비번 + 부가세모드를 JSON으로 저장.
 // 별도 컬럼 추가(SQL) 없이 기존 memo 컬럼 재사용.
-import { isVatMode, type VatMode } from "@/lib/vat";
+import { isVatMode, type VatMode, type VatLogEntry } from "@/lib/vat";
 import { isCarryList, type CarryItem } from "@/lib/carry";
 
 export type TaxInfo = {
@@ -32,7 +32,21 @@ export type AcctMeta = {
   hidden?: string[]; // 이 거래처 주문화면에서 숨길 공용 품목 id (전용 블렌드만 쓰는 곳)
   payTrack?: boolean; // 💳 입금 관리 적용 여부 (기본 미적용)
   unitBiz?: Record<string, UnitBiz>; // 지점(units 이름)별 사업자 정보
+  vatLog?: VatLogEntry[]; // 부가세 설정 변경 기록 (주문 당시 기준으로 해석)
 };
+
+function parseVatLog(v: unknown): VatLogEntry[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: VatLogEntry[] = [];
+  for (const e of v) {
+    if (!e || typeof e !== "object") continue;
+    const o = e as Record<string, unknown>;
+    if (typeof o.at === "string" && isVatMode(o.from) && isVatMode(o.to) && !Number.isNaN(new Date(o.at).getTime())) {
+      out.push({ at: o.at, from: o.from, to: o.to });
+    }
+  }
+  return out.length ? out : undefined;
+}
 
 const UNIT_BIZ_KEYS = ["name", "bizNo", "ceo", "address", "bizType", "bizItem", "email"] as const;
 
@@ -89,6 +103,7 @@ export function parseMeta(memo: string | null | undefined): AcctMeta {
             : undefined,
         payTrack: o.payTrack === true ? true : undefined,
         unitBiz: parseUnitBiz(o.unitBiz),
+        vatLog: parseVatLog(o.vatLog),
       };
     } catch {
       return { bank: s };
@@ -119,5 +134,7 @@ export function stringifyMeta(m: AcctMeta): string | null {
   if (m.payTrack === true) o.payTrack = true;
   const ub = parseUnitBiz(m.unitBiz);
   if (ub) o.unitBiz = ub;
+  const vl = parseVatLog(m.vatLog);
+  if (vl) o.vatLog = vl;
   return Object.keys(o).length ? JSON.stringify(o) : null;
 }

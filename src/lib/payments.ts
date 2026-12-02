@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabaseAdmin";
 import { parseMeta } from "@/lib/acctMeta";
-import { DEFAULT_VAT, vatAmounts, type VatMode } from "@/lib/vat";
+import { DEFAULT_VAT, vatAmounts, vatModeAt, type VatMode } from "@/lib/vat";
 
 /** 입금 대상 1건 — 포털 주문 또는 로스팅 수기 입력 */
 export type BillItem = {
@@ -44,8 +44,10 @@ export async function loadPayments(accountId: string): Promise<PaymentData | nul
     .eq("id", accountId)
     .maybeSingle();
   if (!acct) return null;
-  const vatMode = parseMeta(acct.memo as string | null).vat ?? DEFAULT_VAT;
-  const payable = (n: number) => vatAmounts(n, vatMode).total;
+  const meta = parseMeta(acct.memo as string | null);
+  const vatMode = meta.vat ?? DEFAULT_VAT;
+  // 주문 당시의 부가세 기준으로 청구액 계산 (중간에 별도↔포함을 바꿔도 예전 주문이 틀어지지 않게)
+  const payable = (n: number, at: string) => vatAmounts(n, vatModeAt(vatMode, meta.vatLog, at)).total;
 
   const [{ data: orderData }, { data: manualData }, { data: payData }] = await Promise.all([
     admin
@@ -89,7 +91,7 @@ export async function loadPayments(accountId: string): Promise<PaymentData | nul
         id: o.id as string,
         date: kstDate(o.created_at as string),
         label: [head, e.names.join(" · ") || "품목 없음"].filter(Boolean).join(" "),
-        amount: payable(e.sum),
+        amount: payable(e.sum, o.created_at as string),
         paymentId: (o.payment_id as string | null) ?? null,
       };
     }),
@@ -105,7 +107,7 @@ export async function loadPayments(accountId: string): Promise<PaymentData | nul
             .filter(([, v]) => Number(v) > 0)
             .map(([k, v]) => `${k} ${v}kg`)
             .join(" · ") || "품목 미기재"),
-        amount: payable(Math.round(Number(m.amount) || 0)),
+        amount: payable(Math.round(Number(m.amount) || 0), `${m.roast_date}T00:00:00+09:00`),
         paymentId: (m.payment_id as string | null) ?? null,
       })),
   ].sort((a, b) => a.date.localeCompare(b.date));

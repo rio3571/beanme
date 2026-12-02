@@ -472,7 +472,13 @@ export async function updateAccountVat(
     .eq("id", accountId)
     .maybeSingle();
   const meta = parseMeta(cur?.memo as string | null | undefined);
-  meta.vat = vat as "excluded" | "included" | "cash";
+  const next = vat as "excluded" | "included" | "cash";
+  const prev = meta.vat ?? "excluded";
+  if (prev !== next) {
+    // 바꾼 시점을 남겨서, 그 전 주문은 예전 기준(별도/포함)으로 계속 계산되게 한다
+    meta.vatLog = [...(meta.vatLog ?? []), { at: new Date().toISOString(), from: prev, to: next }];
+  }
+  meta.vat = next;
   const { error } = await admin
     .from("b2b_accounts")
     .update({ memo: stringifyMeta(meta) })

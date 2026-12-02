@@ -82,16 +82,21 @@ export async function issueTaxInvoice(
     return { ok: false, message: `${selectedYm} 거래내역이 없어요.` };
 
   const today = ymd(new Date().toISOString());
-  const detailList = rows.map((r, i) => {
-    const supplyCost = Math.round(r.amount);
-    const tax10 = Math.round(supplyCost * 0.1);
+  // 줄마다 주문 당시 기준으로 공급가 환산: 별도=금액이 공급가 / 포함=금액÷1.1이 공급가 (현금 줄은 과세 대상 아님)
+  const taxable = rows.filter((r) => (r.vat ?? meta.vat ?? "excluded") !== "cash");
+  if (taxable.length === 0)
+    return { ok: false, message: `${selectedYm} 과세 대상 거래내역이 없어요.` };
+  const detailList = taxable.map((r, i) => {
+    const incl = (r.vat ?? meta.vat ?? "excluded") === "included";
+    const supplyCost = incl ? Math.round(r.amount / 1.1) : Math.round(r.amount);
+    const tax10 = incl ? Math.round(r.amount) - supplyCost : Math.round(supplyCost * 0.1);
     return {
       serialNum: i + 1,
       purchaseDT: ymd(r.date),
       itemName: r.name,
       spec: r.unit ?? "",
       qty: String(r.qty),
-      unitCost: String(r.unitPrice),
+      unitCost: String(incl ? Math.round(r.unitPrice / 1.1) : r.unitPrice),
       supplyCost: String(supplyCost),
       tax: String(tax10),
       remark: "",
