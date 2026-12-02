@@ -54,14 +54,39 @@ export default function StatementView({
 
   const { supply, vat, total: grand } = vatAmounts(total, vatMode);
 
+  // 표시 방식: 거래처 기본(vatMode)을 따르되 화면에서 '별도 / 포함'을 바꿔 볼 수 있다.
+  // 합계(청구액)는 어느 쪽이든 같고 표시만 달라진다. 현금 거래처는 해당 없음.
+  const [pick, setPick] = useState<"excluded" | "included" | null>(null);
+  const dispMode: VatMode = vatMode === "cash" ? "cash" : pick ?? vatMode;
+  const factor =
+    dispMode === "excluded" && vatMode === "included"
+      ? 1 / 1.1
+      : dispMode === "included" && vatMode === "excluded"
+        ? 1.1
+        : 1;
+  const shownRows: StmtRow[] = (() => {
+    if (factor === 1 || rows.length === 0) return rows;
+    const out = rows.map((r) => ({
+      ...r,
+      unitPrice: Math.round(r.unitPrice * factor),
+      amount: Math.round(r.amount * factor),
+    }));
+    // 줄별 반올림 오차(몇 원)는 마지막 줄에 맞춰 합계와 일치시킨다
+    const target = dispMode === "excluded" ? supply : grand;
+    const diff = target - out.reduce((sum, r) => sum + r.amount, 0);
+    const last = out[out.length - 1];
+    out[out.length - 1] = { ...last, amount: last.amount + diff };
+    return out;
+  })();
+
   // 부가세 모드에 따라 표의 열 이름이 달라져야 한다.
   // 포함/현금 모드에서 입력 단가는 이미 최종가라, 그 열을 '공급가액'이라 부르면
   // 아래 요약의 공급가액(÷1.1)과 뜻이 어긋나 부가세가 또 붙는 것처럼 읽힌다.
-  const unitLabel = vatMode === "included" ? "단가 (VAT 포함)" : "단가";
-  const amountLabel = vatMode === "excluded" ? "공급가액" : "금액";
+  const unitLabel = dispMode === "included" ? "단가 (VAT 포함)" : "단가";
+  const amountLabel = dispMode === "excluded" ? "공급가액" : "금액";
   const vatRowLabel =
-    vatMode === "cash" ? "부가세 (현금·면세)"
-    : vatMode === "included" ? "부가세 (10%, 위 금액에 포함)"
+    dispMode === "cash" ? "부가세 (현금·면세)"
+    : dispMode === "included" ? "부가세 (10%, 위 금액에 포함)"
     : "부가세 (10%)";
 
   const filename = `거래내역서_${buyer?.company_name ?? ""}_${monthYm}.pdf`;
@@ -251,6 +276,25 @@ export default function StatementView({
           ⚠️ 카카오톡 안에서 열려 있으면 다운로드·공유가 안 될 수 있어요. 우측 상단 <b>≡ 메뉴 → &quot;다른 브라우저로 열기&quot;</b>를 눌러 Chrome/Safari로 열어주세요.
         </div>
       )}
+      {vatMode !== "cash" && (
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <span className="text-xs font-medium text-stone-500">부가세 표시</span>
+          {(["excluded", "included"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setPick(m)}
+              className={`rounded-full px-3.5 py-1.5 text-sm font-semibold border ${
+                dispMode === m
+                  ? "bg-stone-800 text-white border-stone-800"
+                  : "bg-white text-stone-600 border-stone-300"
+              }`}
+            >
+              {m === "excluded" ? "별도 (공급가 + 부가세)" : "포함 (합계에 포함)"}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2 mb-3">
         <button
           onClick={sharePdf}
@@ -324,7 +368,7 @@ export default function StatementView({
             거 래 명 세 서
           </div>
           <div className="text-center text-sm text-stone-500 mb-4">
-            {periodLabel ?? ymLabel(monthYm)} 거래내역 · {VAT_LABEL[vatMode]}
+            {periodLabel ?? ymLabel(monthYm)} 거래내역 · {VAT_LABEL[dispMode]}
           </div>
 
           <div className="grid grid-cols-2 gap-3 mb-5 text-sm">
@@ -381,7 +425,7 @@ export default function StatementView({
                   </td>
                 </tr>
               )}
-              {rows.map((r, i) => (
+              {shownRows.map((r, i) => (
                 <tr key={i}>
                   <td className="border border-stone-300 px-2 py-1.5">
                     {kstDate(r.date)}
@@ -398,6 +442,21 @@ export default function StatementView({
                   </td>
                   <td className="border border-stone-300 px-2 py-1.5 text-right">
                     {r.unitPrice.toLocaleString("ko-KR")}
+                    {(() => {
+                      // 키로당(단위당) 가격을 별도·포함 두 가지로 함께 보여준다. 현금 거래는 제외.
+                      if (dispMode === "cash") return null;
+                      const o = rows[i];
+                      const supplyU = vatMode === "excluded" ? o.unitPrice : Math.round(o.unitPrice / 1.1);
+                      const inclU = vatMode === "included" ? o.unitPrice : Math.round(o.unitPrice * 1.1);
+                      const suffix = o.unit ? `/${o.unit}` : "";
+                      return (
+                        <div className="text-[11px] leading-tight text-stone-400">
+                          {dispMode === "excluded"
+                            ? `VAT 포함 ${inclU.toLocaleString("ko-KR")}${suffix}`
+                            : `공급가 ${supplyU.toLocaleString("ko-KR")}${suffix}`}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="border border-stone-300 px-2 py-1.5 text-right">
                     {r.amount.toLocaleString("ko-KR")}
@@ -410,7 +469,7 @@ export default function StatementView({
           <div className="flex justify-end mt-4">
             <table className="text-sm">
               <tbody>
-                {vatMode === "excluded" ? (
+                {dispMode === "excluded" ? (
                   <>
                     <tr>
                       <td className="px-3 py-1 text-stone-500">공급가액</td>
@@ -435,14 +494,14 @@ export default function StatementView({
                       <td className="px-3 py-1.5 font-bold">
                         합계금액
                         <span className="ml-1 font-normal text-stone-500 text-xs">
-                          {vatMode === "cash" ? "(현금)" : "(부가세 포함)"}
+                          {dispMode === "cash" ? "(현금)" : "(부가세 포함)"}
                         </span>
                       </td>
                       <td className="px-3 py-1.5 text-right font-bold text-base w-36">
                         {won(grand)}
                       </td>
                     </tr>
-                    {vatMode === "included" ? (
+                    {dispMode === "included" ? (
                       <tr>
                         <td
                           className="px-3 py-1.5 text-right text-stone-400 text-xs"
@@ -464,7 +523,7 @@ export default function StatementView({
             </table>
           </div>
 
-          {vatMode === "included" && (
+          {dispMode === "included" && (
             <div className="text-right text-xs text-stone-500 mt-1">
               ※ 모든 단가와 금액에 부가세가 이미 포함된 금액입니다.
               합계금액 {won(grand)}이 최종 청구액이며, 여기에 부가세가 더 붙지 않습니다.
